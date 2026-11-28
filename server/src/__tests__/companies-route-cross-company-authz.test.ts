@@ -22,6 +22,7 @@ const mockAgentService = vi.hoisted(() => ({
 }));
 
 const mockAccessService = vi.hoisted(() => ({
+  decide: vi.fn(),
   ensureMembership: vi.fn(),
   ensureRoleDefaultGrants: vi.fn(),
 }));
@@ -153,6 +154,7 @@ function importResult(companyId = companyBId) {
 }
 
 function resetMockDefaults() {
+  mockAccessService.decide.mockResolvedValue({ allowed: true });
   mockCompanyService.getById.mockImplementation(async (id: string) => {
     if (id === companyAId || id === companyBId) return createCompany(id);
     return null;

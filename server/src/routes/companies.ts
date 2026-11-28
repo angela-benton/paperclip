@@ -362,12 +362,23 @@ export function companyRoutes(db: Db, storage?: StorageService, options?: Compan
     assertCompanyAccess(req, target.companyId);
   }
 
+  async function assertCompanyScope(req: Request, companyId: string) {
+    const decision = await access.decide({
+      actor: req.actor,
+      action: "company_scope:read",
+      resource: { type: "company", companyId },
+    });
+    if (!decision.allowed) throw forbidden("Company is outside this actor's authorization boundary");
+  }
+
   async function assertSameCompanyCeoAgentOrBoard(req: Request, companyId: string, capability: string) {
     assertCompanyAccess(req, companyId);
     if (req.actor.type === "board") {
       return;
     }
     if (!req.actor.agentId) throw forbidden("Agent authentication required");
+    // A CEO role must not widen a task-bridge or skill-test credential.
+    await assertCompanyScope(req, companyId);
 
     const actorAgent = await agents.getById(req.actor.agentId);
     if (!actorAgent || actorAgent.companyId !== companyId) {
@@ -487,10 +498,11 @@ export function companyRoutes(db: Db, storage?: StorageService, options?: Compan
   router.get("/:companyId", async (req, res) => {
     const companyId = req.params.companyId as string;
     assertCompanyAccess(req, companyId);
-    // Allow agents (CEO) to read their own company; board always allowed
+    // Company membership alone does not grant scoped agent keys company context.
     if (req.actor.type !== "agent") {
       assertBoard(req);
     }
+    await assertCompanyScope(req, companyId);
     const company = await svc.getById(companyId);
     if (!company) {
       res.status(404).json({ error: "Company not found" });

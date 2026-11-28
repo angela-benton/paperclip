@@ -1,19 +1,34 @@
-import { Router } from "express";
+import { Router, type Request, type Response } from "express";
 import type { Db } from "@paperclipai/db";
 import { createGoalSchema, updateGoalSchema } from "@paperclipai/shared";
 import { trackGoalCreated } from "@paperclipai/shared/telemetry";
 import { validate } from "../middleware/validate.js";
-import { goalService, logActivity } from "../services/index.js";
+import { accessService, goalService, logActivity } from "../services/index.js";
 import { assertCompanyAccess, getAccessibleResource, getActorInfo } from "./authz.js";
 import { getTelemetryClient } from "../telemetry.js";
 
 export function goalRoutes(db: Db) {
   const router = Router();
   const svc = goalService(db);
+  const access = accessService(db);
+
+  // Goals are company context. This prerequisite supplements, rather than
+  // replaces, the existing membership and write checks in assertCompanyAccess.
+  async function assertGoalScope(req: Request, res: Response, companyId: string) {
+    const decision = await access.decide({
+      actor: req.actor,
+      action: "company_scope:read",
+      resource: { type: "company", companyId },
+    });
+    if (decision.allowed) return true;
+    res.status(403).json({ error: "Goals are outside this actor's authorization boundary" });
+    return false;
+  }
 
   router.get("/companies/:companyId/goals", async (req, res) => {
     const companyId = req.params.companyId as string;
     assertCompanyAccess(req, companyId);
+    if (!(await assertGoalScope(req, res, companyId))) return;
     const result = await svc.list(companyId);
     res.json(result);
   });
@@ -22,12 +37,14 @@ export function goalRoutes(db: Db) {
     const id = req.params.id as string;
     const goal = await getAccessibleResource(req, res, svc.getById(id), "Goal not found");
     if (!goal) return;
+    if (!(await assertGoalScope(req, res, goal.companyId))) return;
     res.json(goal);
   });
 
   router.post("/companies/:companyId/goals", validate(createGoalSchema), async (req, res) => {
     const companyId = req.params.companyId as string;
     assertCompanyAccess(req, companyId);
+    if (!(await assertGoalScope(req, res, companyId))) return;
     const goal = await svc.create(companyId, req.body);
     const actor = getActorInfo(req);
     await logActivity(db, {
@@ -51,6 +68,7 @@ export function goalRoutes(db: Db) {
     const id = req.params.id as string;
     const existing = await getAccessibleResource(req, res, svc.getById(id), "Goal not found");
     if (!existing) return;
+    if (!(await assertGoalScope(req, res, existing.companyId))) return;
     const goal = await svc.update(id, req.body);
     if (!goal) {
       res.status(404).json({ error: "Goal not found" });
@@ -76,6 +94,7 @@ export function goalRoutes(db: Db) {
     const id = req.params.id as string;
     const existing = await getAccessibleResource(req, res, svc.getById(id), "Goal not found");
     if (!existing) return;
+    if (!(await assertGoalScope(req, res, existing.companyId))) return;
     const goal = await svc.remove(id);
     if (!goal) {
       res.status(404).json({ error: "Goal not found" });
