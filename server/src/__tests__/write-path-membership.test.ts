@@ -33,6 +33,7 @@ const mockGoalService = vi.hoisted(() => ({
   remove: vi.fn(),
 }));
 
+const mockAccessService = vi.hoisted(() => ({ decide: vi.fn() }));
 const mockLogActivity = vi.hoisted(() => vi.fn());
 const mockGetTelemetryClient = vi.hoisted(() => vi.fn());
 
@@ -45,6 +46,7 @@ vi.mock("../telemetry.js", () => ({
 }));
 
 vi.mock("../services/index.js", () => ({
+  accessService: () => mockAccessService,
   goalService: () => mockGoalService,
   logActivity: mockLogActivity,
 }));
@@ -112,6 +114,9 @@ function resetMocks() {
   mockGoalService.create.mockImplementation(async () => ({ ...baseGoal }));
   mockGoalService.update.mockImplementation(async () => ({ ...baseGoal }));
   mockGoalService.remove.mockImplementation(async () => ({ ...baseGoal }));
+  // This suite isolates the existing membership/write gate. Real scope
+  // decisions are exercised by company-goals-scoped-keys.integration.test.ts.
+  mockAccessService.decide.mockReset().mockResolvedValue({ allowed: true });
   mockLogActivity.mockImplementation(async () => undefined);
   mockGetTelemetryClient.mockReturnValue({ track: vi.fn() });
 }
